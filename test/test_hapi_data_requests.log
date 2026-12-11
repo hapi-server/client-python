@@ -1,0 +1,42 @@
+test_reader_timing_short()
+
+  dataset = 'dataset1'; parameters = 'scalar'; run = 'short'. cache = False; usecache = False
+  _____________________________________________________________
+  Method                total      d/l->file   read & parse file
+  _____________________________________________________________
+  binary                 0.1898     0.1403     0.0003
+  csv; pandas            0.1721     0.0807     0.0028
+  csv; pandas; no len.   0.2245     0.1432     0.0026
+  csv; numpy             0.2193     0.1535     0.0015
+  csv; numpy; no len.    0.1706     0.0783     0.0009
+
+
+  dataset = 'dataset1'; parameters = 'scalar'; run = 'short'. cache = True; usecache = False
+  ___________________________________________________________
+  Method                total      file->buff  parse buff
+  ___________________________________________________________
+  binary                 0.1944     0.0787     0.0022
+  csv; pandas            0.2207     0.1116     0.0052
+  csv; pandas; no len.   0.1947     0.1213     0.0073
+  csv; numpy             0.1931     0.1143     0.0038
+  csv; numpy; no len.    0.2469     0.1204     0.0056
+
+
+  dataset = 'dataset1'; parameters = 'scalar'; run = 'short'. cache = False; usecache = True
+  _____________________________________________________________
+  Method                total      d/l->file   read & parse file
+  _____________________________________________________________
+  binary                 0.0183     0.0000     0.0160
+  binary                 0.0013     0.0000     0.0004
+  csv; pandas            0.0007     0.0000     0.0003
+  csv; pandas; no len.   0.0009     0.0000     0.0004
+  csv; numpy             0.0006     0.0000     0.0002
+  csv; numpy; no len.    0.0005     0.0000     0.0002
+
+test_reader_timing_long()
+
+  dataset = 'dataset1'; parameters = 'scalar'; run = 'long'. cache = False; usecache = False
+  _____________________________________________________________
+  Method                total      d/l->file   read & parse file
+  _____________________________________________________________
+  binary                 1.2879     1.1939     0.0021

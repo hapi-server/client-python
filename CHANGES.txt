@@ -10,7 +10,7 @@ v0.0.6:
 		2018-10-04 -- Improve dateticks.py
 		2018-10-04 -- Add hapi_demo.ipynb
 		2018-10-04 -- Other documentation improvements
-v0.0.7: 
+v0.0.7:
 		2018-10-06 -- Improve documentation
 		2018-10-06 -- Add reader tests
 		2018-10-23 -- Improve dateticks and tests
@@ -105,5 +105,38 @@ v0.2.6b1:
 v0.2.6:
 	2023-05-24 -- Use token for PyPi in Makefile
 v0.2.7b1:
-	2025-03-01 -- https://github.com/hapi-server/client-python/issues/76
-	2025-03-01 -- https://github.com/hapi-server/client-python/issues/78
+	2025-03-01 -- Unrecognized ISO 8601 time format: '00:00:00.Z' https://github.com/hapi-server/client-python/issues/76
+	2025-03-01 -- 'infer_datetime_format' is deprecated ... https://github.com/hapi-server/client-python/issues/78
+	2026-04-08 -- Improve NaN handling https://github.com/hapi-server/client-python/issues/88
+	2026-05-02 -- Logging and testing https://github.com/hapi-server/client-python/issues/89
+v0.2.7:
+	2026-05-02 -- Support for Python 2.7 dropped. This is last release with support for 3.5 through 3.8.
+v0.2.8b0:
+	2026-05-02 -- Documentation
+v0.2.8b1:
+	2026-05-02 -- Versioning updates
+	2026-05-19 -- Better response error messages
+v0.2.8b2:
+	2026-05-20 -- Refactor
+v0.2.8:
+	2026-06-04 -- Compat. fixes for hapiplot package.
+v0.2.8b0:
+	2026-06-08 -- Show time parsing error message
+v0.2.9:
+	2026-06-08 -- 93-occasional-crashes-due-to-undefined-variable-dt-in-get_csv-hapiclient-version-028
+v0.3.0:
+	2026-06-22 -- Try numpy if pandas csv read fails. https://github.com/hapi-server/client-python/pull/98
+	2026-06-22 -- Fix logging broken by refactor. https://github.com/hapi-server/client-python/pull/96
+	2026-06-22 -- Fix so test/test_logging.py passes (issue with using tox)
+	2026-07-08 -- 94-cache-files-can-be-corrupted-by-interrupted-writes
+v0.3.1:
+	2026-07-08 -- 80-subset-error-message-wrong-when-duplicate-parameters
+v0.3.2:
+	2026-07-08 -- Date parsing warning https://github.com/hapi-server/client-python/pull/104
+v0.3.3b0:
+	2026-07-22 -- Makefile and related updates
+	2026-08-10 -- Don't warn if binary not available
+v0.3.3:
+	2026-08-11 -- Cache catalog and capabilities https://github.com/hapi-server/client-python/pull/108
+v0.3.4b0:
+	2026-08-11 -- Set Accept-Encoding headers in request.

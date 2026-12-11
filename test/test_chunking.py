@@ -1,49 +1,53 @@
-import os
+import logging
 import isodate
 
 from datetime import datetime
+
 from hapiclient import hapi
 from hapiclient.hapitime import hapitime2datetime, hapitime_reformat
-from hapiclient.test.compare import equal
 
-# See comments in test_hapitime2datetime.py for execution options.
+from util.compare import equal
+from util.get_logger import get_logger
 
-compare_logging = True
+logger = get_logger(__name__)
+
 hapi_logging = False
+if logging.getLevelName(logger.level) == 'DEBUG':
+    hapi_logging = True
 
-# Create empty file
-logfile = os.path.splitext(__file__)[0] + ".log"
-with open(logfile, "w") as f: pass
-
-def xprint(msg):
-    print(msg)
-    f = open(logfile, "a")
-    f.write(msg + "\n")
-    f.close()
-
+#server = "http://hapi-server.org/servers-dev/TestData2.0/hapi"
 server = "http://hapi-server.org/servers/TestData2.0/hapi"
 
-def compare(data1, data2, meta1, meta2, opts1, opts2):
-    if compare_logging:
-        xprint('_'*80)
-        xprint('request  : %s, %s, %s, %s, %s' % \
-                (meta1['x_dataset'], meta1['x_parameters'], meta1['x_time.min'], meta1['x_time.max'], meta1['cadence']))
-        xprint('options 1: %s' % opts1)
-        xprint('options 2: %s' % opts2)
-        xprint('x_totalTime1 = %6.4f s' % (meta1['x_totalTime']))
-        xprint('x_totalTime2 = %6.4f s' % (meta2['x_totalTime']))
-        if False and 'x_downloadTimes' in meta2:
-            print(meta1['x_downloadTime'])
-            print(meta1['x_readTime'])
-            print(meta2['x_downloadTimes'])
-            print(meta2['x_readTimes'])
-            print(meta2['x_trimTime'])
-            print(meta2['x_catTime'])
-    
+
+def _compare(data1, data2, meta1, meta2, opts1, opts2):
+
+    def print_times(meta, n):
+        logger.info('  x_totalTime1 = %6.4f s' % (meta['x_totalTime']))
+        logger.debug('    x_downloadTime{} = {}'.format(n, meta["x_downloadTime"]))
+        logger.debug('    x_readTime{} = {}'.format(n, meta["x_readTime"]))
+        if 'x_downloadTimes' in meta:
+            logger.debug('    x_downloadTimes{} = {}'.format(n, meta["x_downloadTimes"]))
+        if 'x_readTimes' in meta:
+            logger.debug('    x_readTimes{} = {}'.format(n, meta["x_readTimes"]))
+        if 'trimTime' in meta:
+            logger.debug('    x_trimTime{} = {}'.format(n, meta["x_trimTime"]))
+        if 'catTime' in meta:
+            logger.debug('    x_catTime{} = {}'.format(n, meta["x_catTime"]))
+
+    args = (meta1['x_dataset'], meta1['x_parameters'], meta1['x_time.min'], meta1['x_time.max'], meta1['cadence'])
+    logger.info('  request:   %s, %s, %s, %s, %s' % args)
+
+    logger.info('  options 1: %s' % opts1)
+    logger.info('  options 2: %s' % opts2)
+
+    print_times(meta1, 1)
+    print_times(meta2, 2)
+
+    logger.info('')
     assert equal(data1, data2)
 
 
-def cat(d1, d2):
+def _cat(d1, d2):
     # Python 2-compatable dict concatenation.
     # https://treyhunner.com/2016/02/how-to-merge-dictionaries-in-python/
     d12 = d1.copy()
@@ -51,10 +55,15 @@ def cat(d1, d2):
     return d12
 
 
-opts0 = {'logging': hapi_logging, 'usecache': False, 'cache': True, 'format': 'csv'}
+opts0 = {
+    'logging': hapi_logging,
+    'usecache': False,
+    'cache': False,
+    'format': 'csv'
+}
 
 # Test dict.
-# Key indicates chunk size to use for chunk test
+# Key is chunk size to use for certain tests.
 td = {
         "P1Y": {
                 "__comment": "dataset3 has cadence of P1D",
@@ -94,9 +103,9 @@ td = {
 
 def test_chunks():
 
+    logger.info("test_chunks()")
     # Test of dt_chunk and n_chunks keyword arguments
     for key in td:
-
         s = td[key]['server']
         d = td[key]['dataset']
         p = td[key]['parameters']
@@ -105,33 +114,51 @@ def test_chunks():
             import warnings
             warnings.warn("Change server from dev to production for these tests")
 
-
-        # Reference result. No splitting will be performed.
-        opts1 = cat(opts0, {'dt_chunk': None})
+        # Reference result. No chunking.
+        opts1 = _cat(opts0, {'dt_chunk': None})
         data1, meta1 = hapi(s, d, p, td[key]['start'], td[key]['stop'], **opts1)
 
+        # Default chunking.
         opts = opts0
         data, meta = hapi(s, d, p, td[key]['start'], td[key]['stop'], **opts)
-        compare(data1, data, meta1, meta, opts1, opts)
+        _compare(data1, data, meta1, meta, opts1, opts)
 
-        opts = cat(opts0, {'n_chunks': 2})
+        opts = _cat(opts0, {'n_chunks': 2})
         data, meta = hapi(s, d, p, td[key]['start'], td[key]['stop'], **opts)
-        compare(data1, data, meta1, meta, opts1, opts)
+        _compare(data1, data, meta1, meta, opts1, opts)
 
-        opts = cat(opts0, {'dt_chunk': key})
+        opts = _cat(opts0, {'dt_chunk': key})
         data, meta = hapi(s, d, p, td[key]['start'], td[key]['stop'], **opts)
-        compare(data1, data, meta1, meta, opts1, opts)
+        _compare(data1, data, meta1, meta, opts1, opts)
 
-        opts = cat(opts0, {'parallel': True, 'n_chunks': 2})
-        data, meta = hapi(s, d, p, td[key]['start'], td[key]['stop'], **opts)
-        compare(data1, data, meta1, meta, opts1, opts)
 
-        opts = cat(opts0, {'parallel': True, 'dt_chunk': key})
+def test_parallel():
+
+    logger.info("test_parallel()")
+
+    # Note that parallel option does not often lead to speedup. Parallel option
+    # needs work.
+    for key in td:
+        s = td[key]['server']
+        d = td[key]['dataset']
+        p = td[key]['parameters']
+
+        # Reference result. No chunking.
+        opts1 = _cat(opts0, {'dt_chunk': None})
+        data1, meta1 = hapi(s, d, p, td[key]['start'], td[key]['stop'], **opts1)
+
+        opts = _cat(opts0, {'parallel': True, 'n_chunks': 2})
         data, meta = hapi(s, d, p, td[key]['start'], td[key]['stop'], **opts)
-        compare(data1, data, meta1, meta, opts1, opts)
+        _compare(data1, data, meta1, meta, opts1, opts)
+
+        opts = _cat(opts0, {'parallel': True, 'dt_chunk': key})
+        data, meta = hapi(s, d, p, td[key]['start'], td[key]['stop'], **opts)
+        _compare(data1, data, meta1, meta, opts1, opts)
 
 
 def test_chunk_threshold():
+
+    logger.info("test_chunk_threshold()")
 
     # Test case when time span is less than minimum threshold for automatic
     # chunking. Code executed should be the same in both cases. This test does
@@ -145,19 +172,19 @@ def test_chunk_threshold():
     p = td[key]['parameters']
 
     # Default chunk size for 1-second data is P1D. No chunking performed if
-    # stop-start < PT1D/2. 
+    # stop-start < PT1D/2.
     start = td[key]['start']
     stop = hapitime2datetime(start) + isodate.parse_duration(chunk)/3
     stop = datetime.isoformat(stop[0])[0:19] + "Z"
 
     # Reference result
-    opts1 = cat(opts0, {'dt_chunk': None})
+    opts1 = _cat(opts0, {'dt_chunk': None})
     data1, meta1 = hapi(s, d, p, start, stop, **opts1)
 
-    opts = cat(opts0, {'dt_chunk': 'infer'})
+    opts = _cat(opts0, {'dt_chunk': 'infer'})
     data, meta = hapi(s, d, p, start, stop, **opts)
-    
-    compare(data1, data, meta1, meta, opts1, opts)
+
+    _compare(data1, data, meta1, meta, opts1, opts)
 
 
 def test_timeformats():
@@ -191,15 +218,15 @@ def test_timeformats():
 
     # start: %Y-%m-%d, stop: %Y-%j, data: %Y-%m-%d
     data, meta = hapi(s, d, p, start_ymd, stop_doy, **opts)
-    compare(data1, data, meta1, meta, opts1, opts)
+    _compare(data1, data, meta1, meta, opts1, opts)
 
     # start: %Y-%j, stop: %Y-%m-%d, data: %Y-%m-%d
     data, meta = hapi(s, d, p, start_doy, stop_ymd, **opts)
-    compare(data1, data, meta1, meta, opts1, opts)
+    _compare(data1, data, meta1, meta, opts1, opts)
 
     # start: %Y-%j, stop: %Y-%j, data: %Y-%m-%d
     data, meta = hapi(s, d, p, start_doy, stop_doy, **opts)
-    compare(data1, data, meta1, meta, opts1, opts)
+    _compare(data1, data, meta1, meta, opts1, opts)
 
     ############################################################################
     # Switch to use a server that serves data in %Y-%j format. Change to
@@ -234,18 +261,19 @@ def test_timeformats():
 
     # start: %Y-%m-%d, stop: %Y-%j, data: %Y-%j
     data, meta = hapi(s, d, p, start_ymd, stop_doy, **opts)
-    compare(data1, data, meta1, meta, opts1, opts)
+    _compare(data1, data, meta1, meta, opts1, opts)
 
     # start: %Y-%j, stop: %Y-%m-%d, data: %Y-%j
     data, meta = hapi(s, d, p, start_doy, stop_ymd, **opts)
-    compare(data1, data, meta1, meta, opts1, opts)
+    _compare(data1, data, meta1, meta, opts1, opts)
 
     # start: %Y-%j, stop: %Y-%j, data: %Y-%j
     data, meta = hapi(s, d, p, start_doy, stop_doy, **opts)
-    compare(data1, data, meta1, meta, opts1, opts)
+    _compare(data1, data, meta1, meta, opts1, opts)
 
 
 if __name__ == '__main__':
     test_chunks()
+    test_parallel()
     test_chunk_threshold()
     test_timeformats()

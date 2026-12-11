@@ -1,3 +1,6 @@
+from hapiclient.log import log
+
+
 def setopts(defaults, given):
     """Override default keyword dictionary options.
 
@@ -8,7 +11,7 @@ def setopts(defaults, given):
 
     # Override defaults
     for key, value in given.items():
-        if type(given[key]) == dict:
+        if isinstance(given[key], dict):
             setopts(defaults[key], given[key])
             continue
         if key in defaults:
@@ -19,44 +22,15 @@ def setopts(defaults, given):
     return defaults
 
 
-def log_test():
-
-    log("Test 1", {"logging": True})
-    log("Test 2", {"logging": False})
-
-
-def log(msg, opts):
-    """Print message to console or file."""
-
-    import os
-    import sys
-
-    if not 'logging' in opts:
-        opts = opts.copy()
-        opts['logging'] = False
-
-    pre = sys._getframe(1).f_code.co_name + '(): '
-    if isinstance(opts['logging'], bool) and opts['logging']:
-        if pythonshell() == 'jupyter-notebook':
-            # Don't show full path information.
-            msg = msg.replace(opts['cachedir'] + os.path.sep, '')
-            msg = msg.replace(opts['cachedir'], '')
-        print(pre + msg)
-    elif hasattr(opts['logging'], 'write'):
-        opts['logging'].write(pre + msg + "\n")
-        opts['logging'].flush()
-    else:
-        pass # TODO: error
-
-
 def jsonparse(res, url):
     """Try/catch of json.loads() function with short error message."""
 
     from json import loads
+
     try:
         return loads(res.read().decode('utf-8'))
-    except:
-        error('Could not parse JSON from %s' % url)
+    except Exception as e:
+        error('Could not parse JSON from %s: %s' % (url, str(e)))
 
 
 def pythonshell():
@@ -103,13 +77,72 @@ def pythonshell():
     return shell
 
 
+def unicode_check(DATASET, PARAMETERS):
+  if unicode_error_message(DATASET) != "":
+    error(unicode_error_message(DATASET))
+  if unicode_error_message(PARAMETERS) != "":
+    error(unicode_error_message(PARAMETERS))
+
+
+def fix_parameters(PARAMETERS):
+    if PARAMETERS is None:
+        return None
+    import re
+    if re.search(r', ', PARAMETERS):
+        msg = "Removing spaces after commas in given parameter list of '"
+        warning(msg + PARAMETERS + "'")
+        PARAMETERS = re.sub(r',\s+', ',', PARAMETERS)
+    return PARAMETERS
+
+
 def unicode_error_message(name):
     import sys
     msg = ""
     if sys.version_info[0:2] <= (3, 5):
+        name = str(name)
         if not all(ord(char) < 128 for char in name):
             msg = "hapiclient cannot handle Unicode dataset or parameter names (" + str(name.encode('utf-8')) + ") for Python < 3.6 on Windows."
     return msg
+
+
+class HAPIWarning(Warning):
+    pass
+
+
+def warning(*args):
+    """Display a short warning message.
+
+    warning(message) raises a warning of type HAPIWarning and displays
+    "HAPIWarning: " + message. Use for warnings when a full stack trace is not
+    needed.
+    """
+
+    import logging
+    import warnings
+    import platform
+
+    message = args[0]
+
+    if logging.getLogger("hapiclient").level == logging.DEBUG:
+        warnings.warn(message, stacklevel=2)
+        return
+
+    _prefix = "\x1b[31mHAPIWarning:\x1b[0m "
+    if platform.system() == 'Windows' and pythonshell() == 'shell':
+        _prefix = "HAPIWarning: "
+
+    _orig_formatwarning = warnings.formatwarning
+
+    def _formatwarning(msg, category, filename, lineno, line=None):
+        if issubclass(category, HAPIWarning):
+            return _prefix + str(msg) + "\n"
+        return _orig_formatwarning(msg, category, filename, lineno, line)
+
+    warnings.formatwarning = _formatwarning
+    try:
+        warnings.warn(message, HAPIWarning, stacklevel=2)
+    finally:
+        warnings.formatwarning = _orig_formatwarning
 
 
 def warning_test():
@@ -129,63 +162,8 @@ def warning_test():
     warn('Normal warning 4')
 
 
-def warning(*args):
-    """Display a short warning message.
-
-    warning(message) raises a warning of type HAPIWarning and displays
-    "Warning: " + message. Use for warnings when a full stack trace is not
-    needed.
-    """
-
-    import warnings
-    from os import path
-    from sys import stderr
-    from inspect import stack
-
-    message = args[0]
-    if len(args) > 1:
-        fname = args[1]
-    else:
-        fname = stack()[1][1]
-
-    #line = stack()[1][2]
-
-    fname = path.basename(fname)
-
-    def prefix():
-        import platform
-        prefix = "\x1b[31mHAPIWarning:\x1b[0m "
-        if platform.system() == 'Windows' and pythonshell() == 'shell':
-            prefix = "HAPIWarning: "        
-
-        return prefix
-
-    # Custom warning format function
-    def _warning(message, category=UserWarning, filename='', lineno=-1, file=None, line=''):
-        if category.__name__ == "HAPIWarning":
-            stderr.write(prefix() + str(message) + "\n")
-        else:
-            # Use default showwarning function.
-            showwarning_default(message, category=UserWarning,
-                                filename='', lineno=-1,
-                                file=None, line='')
-
-        stderr.flush()
-
-        # Reset showwarning function to default
-        warnings.showwarning = showwarning_default
-
-    class HAPIWarning(Warning):
-        pass
-
-    # Copy default showwarning function
-    showwarning_default = warnings.showwarning
-
-    # Use custom warning function instead of default
-    warnings.showwarning = _warning
-
-    # Raise warning
-    warnings.warn(message, HAPIWarning)
+if __name__ == "__main__":
+    warning_test()
 
 
 class HAPIError(Exception):
@@ -205,7 +183,6 @@ def error(msg, debug=False):
     from inspect import stack
     from os import path
 
-    debug = False
     if pythonshell() != 'shell':
         try:
             from IPython.core.interactiveshell import InteractiveShell
@@ -222,7 +199,7 @@ def error(msg, debug=False):
         import platform
         prefix = "\033[0;31mHAPIError:\033[0m "
         if platform.system() == 'Windows' and pythonshell() == 'shell':
-            prefix = "HAPIError: "        
+            prefix = "HAPIError: "
 
         return prefix
 
@@ -230,7 +207,7 @@ def error(msg, debug=False):
                                   filename=None, tb_offset=None,
                                   exception_only=False,
                                   running_compiled_code=False):
-        
+
         exception = sys.exc_info()
         if not debug and exception[0].__name__ == "HAPIError":
             sys.stderr.write(prefix() + str(exception[1]))
@@ -277,62 +254,48 @@ def error(msg, debug=False):
     raise HAPIError(msg)
 
 
-def head(url):
-    """HTTP HEAD request on URL."""
+def urlopen(url, parse_json=False):
+    """Wrapper to request.get() in urllib3
+    res = urlopen(url) returns the response object from urllib3.
+
+    res = urlopen(url, parse_json=True) return response from url as a Python dict
+    by parsing JSON. If JSON cannot be parsed, an error is raised.
+    """
 
     import urllib3
-    http = urllib3.PoolManager()
-    try:
-        res = http.request('HEAD', url, retries=2)
-        if res.status != 200:
-            raise Exception('Head request failed on ' + url)
-        return res.headers
-    except Exception as e:
-        raise e
 
-    return res.headers
+    # Will send "accept-encoding: gzip, deflate, br" in HTTP request header.
+    accept_encoding = True
 
-
-def urlopen(url):
-    """Wrapper to request.get() in urllib3"""
-
-    import sys
-    import urllib3
-    from json import load
-
-    # https://stackoverflow.com/a/2020083
-    def get_full_class_name(obj):
-        module = obj.__class__.__module__
-        if module is None or module == str.__class__.__module__:
-            return obj.__class__.__name__
-        return module + '.' + obj.__class__.__name__
+    log('Opening %s' % url)
 
     c = " If problem persists, a contact email for the server may be listed "
     c = c + "at http://hapi-server.org/servers/"
-    msg = '';
+    msg = ''
     try:
         http = urllib3.PoolManager()
-        res = http.request('GET', url, preload_content=False, retries=2)
+        headers = urllib3.make_headers(accept_encoding=accept_encoding)
+        res = http.request('GET', url, headers=headers, preload_content=False, retries=2)
         if res.status != 200:
+            msgo = "Problem with " + url + \
+                   ". Server responded with non-200 HTTP status (" + \
+                   str(res.status) + ") "
             try:
-                jres = load(res)
-            except Exception as e:
-                msg = "Problem with " + url + \
-                        ". Server responded with non-200 HTTP status (" \
-                        + str(res.status) + \
-                        ") and an invalid JSON in response body." + c
-
-            if msg == '' and 'status' in jres:
-                if 'message' in jres['status']:
-                    msg = '%s\n' % (jres['status']['message'])
+                from json import loads
+                jres = loads(res.read().decode('utf-8'))
+            except Exception:
+                msg = msgo + "and invalid JSON in response body." + c
 
             if msg == '':
-                msg = "Problem with " + url + \
-                      ". Server responded with non-200 HTTP status (" + \
-                      str(res.status) + \
-                      ") but no JSON without HAPI error message in response body." + c
+                if 'status' in jres:
+                    if 'message' in jres['status']:
+                        msg = msgo + 'and error message: %s\n' % (jres['status']['message'])
+                    else:
+                        msg = msgo + "and no error message in status element of response body." + c
+                else:
+                    msg = msgo + "and JSON without HAPI status in response body." + c
 
-            raise HAPIError
+            raise HAPIError(msg)
 
     except HAPIError:
         error(msg)
@@ -349,105 +312,215 @@ def urlopen(url):
     except urllib3.exceptions.LocationValueError:
         error('Invalid URL: ' + url)
     except urllib3.exceptions.HTTPError as e:
-        error('Exception ' + get_full_class_name(e) + " for: " + url)
+        # https://stackoverflow.com/a/2020083
+        module = e.__class__.__module__
+        if module is None or module == str.__class__.__module__:
+            full_class_name = e.__class__.__name__
+        else:
+            full_class_name = module + '.' + e.__class__.__name__
+        error('Exception ' + full_class_name + " for: " + url)
     except Exception as e:
-        print(type(sys.exc_info()[1]).__name__ + ': ' \
-              + str(e) + ' for URL: ' + url)
+        import sys
+        print(type(sys.exc_info()[1]).__name__ + ': ' + str(e) + ' for URL: ' + url)
+
+    if parse_json:
+        log('Parsing and returning JSON from %s' % url)
+        from json import loads
+        try:
+            return loads(res.read().decode('utf-8'))
+        except Exception:
+            error('Could not parse JSON from %s' % url)
 
     return res
 
 
-def urlretrieve(url, fname, check_last_modified=False, **kwargs):
-    """Download URL to file
+def urlretrieve(url, fname):
+    """Download URL to file atomically.
 
-    urlretrieve(url, fname, check_last_modified=False, **kwargs)
-
-    If check_last_modified=True, `fname` is found, URL returns Last-Modfied
-    header, and `fname` timestamp is after Last-Modfied timestamp, the URL
-    is not downloaded.
+    res = urlretrieve(url, fname)
     """
 
-    import shutil
-    from os import path, utime, makedirs
-    from time import mktime, strptime
+    log('Writing')
+    log('  %s' % url)
+    log('to')
+    log('  %s' % fname)
+    res = urlopen(url)
+    write_atomic(fname, res)
 
-    if check_last_modified:
-        if modified(url, fname, **kwargs):
-            log('Downloading ' + url + ' to ' + fname, kwargs)
-            res = urlretrieve(url, fname, check_last_modified=False)
-            if "Last-Modified" in res.headers:
-                # Change access and modfied time to match that on server.
-                # TODO: Won't need if using file.head in modified().
-                urlLastModified = mktime(strptime(res.headers["Last-Modified"],
-                                                  "%a, %d %b %Y %H:%M:%S GMT"))
-                utime(fname, (urlLastModified, urlLastModified))
-        else:
-            log('Local version of ' + fname + ' is up-to-date; using it.', kwargs)
-
-    dirname = path.dirname(fname)
-    if not path.exists(dirname):
-        makedirs(dirname)
-
-    with open(fname, 'wb') as out:
-        res = urlopen(url)
-        shutil.copyfileobj(res, out)
-        return res
+    return res
 
 
-def modified(url, fname, **kwargs):
-    """Check if timestamp on file is later than Last-Modifed in HEAD request"""
+def subset_meta(meta, params):
+    """Extract subset of parameters from meta object returned by hapi().
 
-    from os import stat, path
-    from time import mktime, strptime
+    ``subset_meta(meta, parameters)`` modifies ``meta["parameters"]`` list
+    in place so that it only contains elements for the time variable and the
+    parameters in the comma-separated string ``parameters``.
+    """
 
-    debug = False
+    # Note that tests for subset_meta() are in test_subset_meta.py, which also
+    # has tests for error message strings. If error message strings change,
+    # update tests in test_subset_meta.py.
 
-    if not path.exists(fname):
-        return True
+    if params == '':
+        return meta
 
-    # HEAD request on url
-    log('Making head request on ' + url, kwargs)
-    headers = head(url)
+    pw = params.split(',') # Wanted parameters names as list
 
-    # TODO: Write headers to file.head
-    if debug:
-        print("Header:\n--\n")
-        print(headers)
-        print("--")
+    # Check for duplicate parameters in pw
+    if len(pw) != len(set(pw)):
+        # Print duplicate parameters
+        duplicates = ','.join([x for x in pw if pw.count(x) > 1])
+        error("Duplicate parameters in requested parameter list: '" + duplicates + "'")
 
-    # TODO: Get this from file.head if found
-    fileLastModified = stat(fname).st_mtime
-    if "Last-Modified" in headers:
-        urlLastModified = mktime(strptime(headers["Last-Modified"],
-                                          "%a, %d %b %Y %H:%M:%S GMT"))
+    # Check for errors in pw
+    for p in pw:
+        if p == '':
+            error("Empty parameter name in requested parameter list: '" + params + "'")
+        if p.startswith(' '):
+            error("Leading space before parameter name '" + p + "'")
+        if p.endswith(' '):
+            error("Trailing space after parameter name '" + p + "'")
 
-        if debug:
-            print("File Last Modified = %s" % fileLastModified)
-            print("URL Last Modified = %s" % urlLastModified)
+    pa = [] # Available parameter names in metadata as list
+    for i in range(0, len(meta['parameters'])):
+        pa.append(meta['parameters'][i]['name'])
 
-        if urlLastModified > fileLastModified:
-            return True
-        return False
+    # Check if meta has duplicate parameter names.
+    if len(pa) != len(set(pa)):
+        duplicates = ','.join([x for x in pa if pa.count(x) > 1])
+        error('Duplicate parameter names in metadata returned by server: ' + duplicates)
+
+    # Check for parameters wanted that are not available
+    for i in range(0, len(pw)):
+        if pw[i] not in pa:
+            error("Parameter '%s' is not in metadata from server" % pw[i])
+            return
+
+    # Keep first parameter, which is always the primary time parameter
+    pa = [meta['parameters'][0]]
+
+    pw_reordered = []  # Re-ordered params
+    # If time parameter explicitly requested, put it first in pw_reordered.
+    if meta['parameters'][0]['name'] in pw:
+        pw_reordered = [meta['parameters'][0]['name']]
+
+    # Create subset of parameter metadata
+    for i in range(1, len(meta['parameters'])):
+        if meta['parameters'][i]['name'] in pw:
+            pa.append(meta['parameters'][i])
+            pw_reordered.append(meta['parameters'][i]['name'])
+
+    pw_reordered_str = ','.join(pw_reordered)
+
+    if not params == pw_reordered_str:
+        msg = 'Order of requested parameters does not match order of '
+        msg += 'parameters in server info metadata. '
+        msg += "\n  "      + "Order requested: " + params
+        msg += "\n  " + "Order required:  " + pw_reordered_str
+        error(msg)
+
+    # Modify meta to only include time parameter and parameters in pw.
+    meta['parameters'] = pa
+
+    return meta
+
+
+def query_name(meta, name):
+    """Return the HAPI query parameter name for dataset/start/stop based on server version."""
+    if name == 'dataset':
+        hapi_version = str(meta.get('HAPI', ''))
+        if hapi_version.startswith('3'):
+            return 'dataset'
+        return 'id'
+    elif name == 'start':
+        hapi_version = str(meta.get('HAPI', ''))
+        if hapi_version.startswith('3'):
+            return 'start'
+        return 'time.min'
+    elif name == 'stop':
+        hapi_version = str(meta.get('HAPI', ''))
+        if hapi_version.startswith('3'):
+            return 'stop'
+        return 'time.max'
     else:
-        if debug:
-            print("No Last-Modified header. Will re-download")
-        # TODO: Read file.head and compare etag
-        return True
+        error('Unknown query name: {}'.format(name))
 
 
-def urlquote(url):
-    """Python 2/3 urlquote compatability function.
+def missing_length(meta, opts):
+    """Return True if any string or isotime parameter is missing length attribute in metadata.
 
-    If Python 3, returns
-    urllib.parse.quote(url)
-
-    If Python 2, returns
-    urllib.quote(url)
+    missing_length = True will be set if HAPI String or ISOTime
+    parameter has no length attribute in metadata (length attribute is
+    required for both in binary but only for primary time column in CSV).
+    When missing_length=True the CSV read gets more complicated.
     """
+    if opts['format'] == 'csv':
+        if opts['method'] == 'numpynolength' or opts['method'] == 'pandasnolength':
+            return True
 
-    import sys
-    if sys.version_info[0] == 2:
-        from urllib import quote
-        return quote(url)
-    import urllib.parse
-    return urllib.parse.quote(url)
+    for param in meta['parameters']:
+        if param['type'] in ['string', 'isotime'] and 'length' not in param:
+            return True
+
+    return False
+
+
+def write_atomic(path, data):
+
+  import os
+  import json
+  import pickle
+  import pathlib
+  import secrets
+  import warnings
+
+  import numpy
+
+  path = pathlib.Path(path)
+  path.parent.mkdir(parents=True, exist_ok=True)
+  tmp_ext = f".{secrets.token_hex(3)}.tmp"
+  tmp_path = path.with_suffix(path.suffix + tmp_ext)
+
+  try:
+
+    if path.suffix == '.json':
+      with tmp_path.open('w') as f:
+        json.dump(data, f, indent=2)
+
+    if path.suffix == '.pkl':
+      with tmp_path.open('wb') as f:
+        pickle.dump(data, f, protocol=2)
+
+    if path.suffix == '.npy':
+      with warnings.catch_warnings():
+        # Ignore warning that occurs when saving Unicode data.
+        kwargs = {
+            'message': r"Stored array in format 3\.0.*",
+            'category': UserWarning,
+            'module': r"numpy\.lib\.(format|_format_impl)"
+        }
+        warnings.filterwarnings("ignore", **kwargs)
+        with tmp_path.open('wb') as f:
+          numpy.save(f, data)
+
+    if path.suffix in ('.bin', '.csv'):
+      with tmp_path.open('wb') as f:
+        if isinstance(data, (bytes, bytearray)):
+          f.write(data)
+        else:
+          # Assume a file-like / streaming response object.
+          import shutil
+          shutil.copyfileobj(data, f)
+
+    try:
+      os.replace(tmp_path, path)
+    except Exception as e:
+      warning(f"Failed to rename cache file from {tmp_path} to {path}: {e}")
+
+  except Exception as e:
+    warning(f"Failed to write cache file {tmp_path}: {e}")
+    try:
+      tmp_path.unlink()
+    except OSError:
+        warning(f"Failed to remove temporary cache file {tmp_path}")
