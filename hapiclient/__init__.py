@@ -21,7 +21,7 @@ from hapiclient.capabilities import capabilities
 
 from hapiclient import get
 
-__version__ = '0.3.3'
+__version__ = '0.3.4'
 
 import sys
 import platform

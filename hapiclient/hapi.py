@@ -46,7 +46,7 @@ def hapiopts():
 def hapi(*args, **kwargs):
     """Request data from a HAPI server.
 
-    Version: 0.3.3
+    Version: 0.3.4
 
 
     Examples

@@ -141,3 +141,5 @@ v0.3.3:
 v0.3.4b0:
 	2026-08-11 -- Set Accept-Encoding headers in request.
 	2026-12-21 -- https://github.com/hapi-server/client-python/tree/109-tone-down-diagnostic-messages-during-hapi-timestamp-conversion
+v0.3.4:
+	2026-12-21 -- b0 changes
