@@ -1,12 +1,15 @@
 # See ../README.md for instructions on running tests.
-import pytest
 import shutil
+from io import BytesIO
+
+import pytest
 
 from hapiclient.hapi import hapi
 
-from util import compare
-
+from util import compare, test_servers_list
 from util.get_logger import get_logger
+from util.test_servers_list import get_test_servers
+
 logger = get_logger(__name__)
 
 kwargs = {
@@ -55,15 +58,29 @@ def test_reader_timing_long():
     _reader_run('long')
 
 
+def test_discover_new_testdata_version(monkeypatch):
+  def fetch(url, timeout):
+    return BytesIO(b'''[
+      {"id": "URLWatcher", "x_url": "https://example.org/watcher/hapi"},
+      {"id": "TestData9.1", "x_url": "https://example.org/new/hapi/"}
+    ]''')
+
+  monkeypatch.setattr(test_servers_list, 'urlopen', fetch)
+  get_test_servers.cache_clear()
+  try:
+    assert get_test_servers() == {'9.1': 'https://example.org/new/hapi'}
+  finally:
+    get_test_servers.cache_clear()
+
+
 def test_all_test_servers():
 
     # Test that all test servers can be accessed and return something for a
     # request for all parameters for the sample time range.
-    def test_server(version):
+    def test_server(server):
         from hapiclient import hapi
         from hapiclient.util import unicode_error_message
 
-        server  = 'http://hapi-server.org/servers/TestData{}/hapi'.format(version)
         dataset = 'dataset1'
         start   = '1970-01-01T00:00:00'
         stop    = '1970-01-01T00:01:00'
@@ -87,14 +104,8 @@ def test_all_test_servers():
             # Request all parameters for dataset over time range
             data, meta = hapi(server, id, '', sampleStartDate, sampleStopDate, **kwargs)
 
-    # TODO: Get list of test servers from
-    #  https://hapi-server.org/meta/abouts-test.json
-
-    for version in ['2.0', '2.1', '3.0', '3.1', '3.2', '3.3']:
-        try:
-            test_server(version)
-        except Exception as e:
-            pytest.fail("test_server('%s') raised: %s" % (version, e))
+    for server in get_test_servers().values():
+        test_server(server)
 
 
 def test_subset_short():

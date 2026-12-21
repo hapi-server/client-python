@@ -319,39 +319,57 @@ def hapitime2datetime(Time, **kwargs):
     return pythonDateTime
 
 
-def datetime2hapitime(dts):
-    """Convert Python datetime object(s) to ISO 8601 string(s)
+def datetime2hapitime(dts, time_fmt=None):
+  """Convert datetime values to UTC ISO 8601 strings.
 
-    Typical usage:
-    ::
+  Naive datetimes are treated as UTC. The default format uses six
+  fractional digits, truncating any sub-microsecond precision.
 
-        from hapiclient import datetime2hapitime
-        import datetime
-        dts = [datetime.datetime(2000, 1, 1), datetime.datetime(2000, 1, 2)]
-        hapi_times = datetime2hapitime(dts)
-        print(hapi_times)
-        # ['2000-01-01T00:00:00.000000Z', '2000-01-02T00:00:00.000000Z']
+  Parameters
+  ----------
+  dts : datetime.datetime, numpy.datetime64, list, tuple, or numpy.ndarray
+      Datetime values to format.
+  time_fmt : str or None
+      Optional strftime format. If None, use ISO 8601 with a trailing Z.
 
-    Parameter
-    ---------
-    dts:
-    - A Python datetime object
-    - A list of Python datetime object(s)
+  Returns
+  -------
+  str, list, tuple, or numpy.ndarray
+      Formatted timestamps. Lists and tuples retain their type, and arrays
+      retain their shape.
+  """
+  import datetime
 
-    Returns
-    -------
-    - A ISO 8601 string (if input is Python datetime object)
-    - A list of ISO 8601 strings (if input is list of Python datetime object)
-    """
+  if isinstance(dts, np.ndarray):
+    try:
+      timestamps = pandas.to_datetime(dts.ravel(), utc=True)
+      if time_fmt is None:
+        values = np.datetime_as_string(timestamps.values.astype('datetime64[us]'),
+                                       unit='us', timezone='UTC').astype('U27')
+        if timestamps.isna().any():
+          values = np.where(timestamps.isna(), np.nan, values.astype(object))
+      else:
+        values = np.asarray(timestamps.strftime(time_fmt))
+    except (TypeError, ValueError) as exc:
+      raise ValueError("Input NumPy array must contain Python datetime objects or datetime64 values.") from exc
+    return values.reshape(dts.shape)
 
-    single = False
-    if not isinstance(dts, list):
-        single = True
-        dts = [dts]
+  scalar = not isinstance(dts, (list, tuple))
+  values = [dts] if scalar else dts
+  hapi_times = []
+  for dt in values:
+    if isinstance(dt, np.datetime64):
+      dt = dt.astype('datetime64[us]').astype(datetime.datetime)
+    elif not isinstance(dt, datetime.datetime):
+      raise ValueError(f"Expected a Python datetime object or datetime64 value, got {type(dt)}.")
+    elif dt.utcoffset() is not None:
+      dt = dt.astimezone(datetime.timezone.utc)
 
-    hapi_times = [dt.strftime('%Y-%m-%dT%H:%M:%S.%fZ') for dt in dts]
-
-    if single:
-        return hapi_times[0]
+    if time_fmt is None:
+      hapi_times.append(dt.replace(tzinfo=None).isoformat(timespec='microseconds') + 'Z')
     else:
-        return hapi_times
+      hapi_times.append(dt.strftime(time_fmt))
+
+  if scalar:
+    return hapi_times[0]
+  return tuple(hapi_times) if isinstance(dts, tuple) else hapi_times
