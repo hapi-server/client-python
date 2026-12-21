@@ -125,8 +125,8 @@ def test_warning_conditions():
     Time = "2001-001T00:00:00Z"
     hapitime2datetime(Time)
     output = stream.getvalue()
-    assert "Pandas processing failed with error" in output, \
-        f"Expected 'Pandas processing failed with error' in log output, got:\n{output}"
+    expected = "Fast Pandas date time parsing not possible"
+    assert expected in output, f"Expected {expected!r} in log output, got:\n{output}"
   finally:
     logger2.removeHandler(handler)
     logger2.propagate = True
