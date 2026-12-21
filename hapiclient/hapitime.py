@@ -279,8 +279,7 @@ def hapitime2datetime(Time, **kwargs):
         log("Pandas processing time = %.4fs, first time = %s" % (toc, Timeo))
         return Time
     except Exception as e:
-        log("Pandas simple time processing not enough (moving to other method): " + str(e))
-        log("Pandas simple time processing not enough, first time looks like = %s" % Time[0])
+        log(f"Fast Pandas date time parsing not possible. First date/time stamp = {Timeo}")
 
 
     # Convert from Python byte literals to unicode strings
