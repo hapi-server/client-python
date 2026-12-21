@@ -106,7 +106,7 @@ def get_binary(meta, SERVER, DATASET, PARAMETERS, START, STOP, opts):
     data = _parse_binary(fnamebin, meta, opts, urlbin)
   else:
     from io import BytesIO
-    log('Writing %s to buffer' % urlbin)
+    log('Reading %s into BytesIO buffer' % urlbin)
     tic0 = time.time()
     buff = BytesIO(urlopen(urlbin).read())
     toc0 = time.time() - tic0
@@ -179,7 +179,7 @@ def get_csv(meta, SERVER, DATASET, PARAMETERS, START, STOP, opts):
       file_empty = True
   else:
     from io import StringIO
-    log('Writing %s to buffer' % urlcsv)
+    log('Reading %s to StringIO buffer' % urlcsv)
     tic0 = time.time()
     fnamecsv = StringIO(urlopen(urlcsv).read().decode())
     fnamecsv.seek(0, os.SEEK_END)

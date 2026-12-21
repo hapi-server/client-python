@@ -13,7 +13,7 @@ kwargs = {
     'cache': False,
     'usecache': False,
     'cachedir': '/tmp/hapi-data',
-    'logging': False
+    'logging': True
 }
 
 server = 'http://hapi-server.org/servers/TestData2.0/hapi'
@@ -36,6 +36,16 @@ def test_cache_short():
     data2, _  = hapi(server, dataset, 'scalarint,vectorint', start, stop, **opts)
 
     assert compare.equal(data, data2)
+
+
+def test_cache_false():
+    import os
+
+    # Verify that no cache files are written when cache=False
+    opts = {**kwargs, 'cache': False, 'usecache': False}
+    shutil.rmtree(opts['cachedir'], ignore_errors=True)
+    data, _  = hapi(server, dataset, 'scalarint,vectorint', start, stop, **opts)
+    assert not os.path.exists(opts['cachedir']), 'Cache directory should not have been created when cache=False'
 
 
 @pytest.mark.filterwarnings("ignore::hapiclient.util.HAPIWarning")
@@ -73,7 +83,7 @@ def test_cache_error():
             assert_warns(call_write_atomic, 'Failed to rename cache file from')
         assert not path.exists(), 'File should not exist after rename failure'
 
-        # Simulate write failure AND unlink failure
+        # Simulate write failure and unlink failure
         patch1 = patch('json.dump', side_effect=OSError('No space left on device'))
         patch2 = patch('pathlib.Path.unlink', side_effect=OSError('Permission denied'))
         with patch1, patch2:
@@ -116,4 +126,5 @@ def test_cache_error():
 
 if __name__ == '__main__':
   test_cache_short()
+  test_cache_false()
   test_cache_error()

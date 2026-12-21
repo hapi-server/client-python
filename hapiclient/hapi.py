@@ -31,6 +31,7 @@ def hapiopts():
         'cache': True,
         'cachedir': cachedir(),
         'usecache': False,
+        'keep_raw': True,
         'format': 'binary',
         'method': '',
         'parallel': False,
@@ -45,7 +46,7 @@ def hapiopts():
 def hapi(*args, **kwargs):
     """Request data from a HAPI server.
 
-    Version: 0.3.3
+    Version: 0.3.4
 
 
     Examples
@@ -75,6 +76,8 @@ def hapi(*args, **kwargs):
             `cachedir` (``'./hapi-data'``)
 
             `usecache` (``True``) - Use files in `cachedir` if found
+
+            `keep_raw` (``True``) - If ``False``, remove binary and csv files written to cache.
 
             `serverlist` (``'https://github.com/hapi-server/servers/raw/master/all.txt'``)
 
@@ -237,6 +240,10 @@ def hapi(*args, **kwargs):
     # hapi()
     if nin == 0:
         return servers()
+
+    if opts['usecache'] or opts['cache']:
+        cache_dir = cachedir(opts["cachedir"], SERVER)
+        log(f'cache dir = {cache_dir}')
 
     # hapi(SERVER)
     if nin == 1:
