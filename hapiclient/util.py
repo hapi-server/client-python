@@ -1,3 +1,5 @@
+import os
+
 from hapiclient.log import log
 
 
@@ -264,7 +266,7 @@ def urlopen(url, parse_json=False):
 
     import urllib3
 
-    # Will send "accept-encoding: gzip, deflate, br" in HTTP request header.
+    # Will send "accept-encoding: gzip, deflate, br in HTTP request header.
     accept_encoding = True
 
     log('Opening %s' % url)
@@ -324,12 +326,12 @@ def urlopen(url, parse_json=False):
         print(type(sys.exc_info()[1]).__name__ + ': ' + str(e) + ' for URL: ' + url)
 
     if parse_json:
-        log('Parsing and returning JSON from %s' % url)
+        log('Reading, decoding, parsing, and returning JSON from %s' % url)
         from json import loads
         try:
             return loads(res.read().decode('utf-8'))
-        except Exception:
-            error('Could not parse JSON from %s' % url)
+        except Exception as e:
+            error(f'Could not read, decode, or parse JSON from {url}: {e}')
 
     return res
 
@@ -340,14 +342,12 @@ def urlretrieve(url, fname):
     res = urlretrieve(url, fname)
     """
 
-    log('Writing')
+    res = urlopen(url)
+    log('Stream writing')
     log('  %s' % url)
     log('to')
-    log('  %s' % fname)
-    res = urlopen(url)
+    log('  %s' % os.path.basename(fname))
     write_atomic(fname, res)
-
-    return res
 
 
 def subset_meta(meta, params):

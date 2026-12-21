@@ -175,12 +175,12 @@ def data_cache_paths(server, dataset, parameters, start, stop, cache_dir):
     'csv': fname_root + '.csv',
     'bin': fname_root + '.bin',
     'npy': fname_root + '.npy',
-    'pkl': fname_root + '.pkl'
+    'pkl': fname_root + '.metax.pkl'
   }
 
 
 def data_cache_read_metax(server, dataset, parameters, start, stop, opts):
-  """Read extended request metadata from PKL cache. Returns meta dict or None."""
+  """Read subsetted request metadata from cache. Returns meta dict or None."""
 
   import os
   import pickle
@@ -188,16 +188,16 @@ def data_cache_read_metax(server, dataset, parameters, start, stop, opts):
   from hapiclient.log import log
 
   if not opts["usecache"]:
-    log('Not checking subsetted metadata cache because usecache is False.')
+    log('Not checking cache for subsetted info response because usecache is False.')
     return None
 
   fnamepklx = data_cache_paths(server, dataset, parameters, start, stop, opts['cachedir'])['pkl']
   if os.path.isfile(fnamepklx):
-    log('Reading subsetted metadata cache %s' % os.path.basename(fnamepklx))
+    log('Reading subsetted info cache %s' % os.path.basename(fnamepklx))
     with open(fnamepklx, 'rb') as f:
       return pickle.load(f)
   if opts["usecache"]:
-    log('No subsetted metadata cache file found: %s' % os.path.basename(fnamepklx))
+    log('No subsetted info cache file found: %s' % os.path.basename(fnamepklx))
 
   return None
 
@@ -237,22 +237,28 @@ def data_cache_write(data_result, meta, server, dataset, parameters, start, stop
   from hapiclient.util import write_atomic
 
   data_paths = data_cache_paths(server, dataset, parameters, start, stop, opts['cachedir'])
-  fnamecsv, fnamebin, fnamenpy, fnamepklx = data_paths['csv'], data_paths['bin'], data_paths['npy'], data_paths['pkl']
-
   meta_paths = meta_cache_paths(server, dataset, 'info', opts['cachedir'])
-  fnamejson, fnamepkl = meta_paths['json'], meta_paths['pkl']
 
-  meta.update({"x_metaFileParsed": fnamepkl})
-  meta.update({"x_dataFileParsed": fnamenpy})
-  meta.update({"x_metaFile": fnamejson})
-  meta.update({"x_dataFile": fnamebin if opts['format'] == 'binary' else fnamecsv})
+  meta.update({"x_metaFileParsed": data_paths['pkl']})
+  meta.update({"x_dataFileParsed": data_paths['npy']})
+  meta.update({"x_metaFile": meta_paths['json']})
+  meta.update({"x_dataFile": data_paths['bin'] if opts['format'] == 'binary' else data_paths['csv']})
 
   if not opts["cache"]:
     # Need to return after meta is updated.
     return
 
-  log('Writing %s' % os.path.basename(fnamepklx))
-  write_atomic(fnamepklx, meta)
+  log('Writing %s' % os.path.basename(data_paths['pkl']))
+  write_atomic(data_paths['pkl'], meta)
 
-  log('Writing %s' % os.path.basename(fnamenpy))
-  write_atomic(fnamenpy, data_result)
+  log('Writing %s' % os.path.basename(data_paths['npy']))
+  write_atomic(data_paths['npy'], data_result)
+
+  if not opts['keep_raw']:
+    msgo = "keep_raw = False; Removing"
+    if opts['format'] == 'binary' and os.path.exists(data_paths['bin']):
+      log(f'{msgo} {os.path.basename(data_paths["bin"])}')
+      os.remove(data_paths['bin'])
+    if opts['format'] == 'csv' and os.path.exists(data_paths['csv']):
+      log(f'{msgo} {os.path.basename(data_paths["csv"])}')
+      os.remove(data_paths['csv'])

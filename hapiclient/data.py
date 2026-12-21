@@ -1,45 +1,31 @@
 def data(server, dataset, parameters, start, stop, opts):
 
-  import os
   import time
 
   from datetime import datetime
 
-  from hapiclient.log import log
-  from hapiclient.util import warning, subset_meta, unicode_check, fix_parameters, missing_length
-  from hapiclient.cache import cachedir, data_cache_read_metax, data_cache_read_npy, data_cache_write
-  from hapiclient.get import get_binary, get_csv
-  from hapiclient.info import info
-  from hapiclient.capabilities import capabilities
+  import hapiclient as hc
 
-  unicode_check(dataset, parameters)
-  parameters = fix_parameters(parameters)
-
-  urld = cachedir(opts["cachedir"], server)
-  if opts['usecache'] or opts['cache']:
-    log('cache subdirectory = %s' % urld)
+  hc.util.unicode_check(dataset, parameters)
+  parameters = hc.util.fix_parameters(parameters)
 
   if stop is None:
-    log('STOP was given as None. Getting stopDate for dataset.')
-    meta = info(server, dataset, None, opts)
+    hc.log('stop was given as None. Getting stopDate for dataset.')
+    meta = hc.info(server, dataset, None, opts)
     stop = meta['stopDate']
-    log(f'Using STOP = {stop}')
+    hc.log(f'Using STOP = {stop}')
 
   tic_totalTime = time.time()
 
-  meta = data_cache_read_metax(server, dataset, parameters, start, stop, opts)
+  meta = hc.cache.data_cache_read_metax(server, dataset, parameters, start, stop, opts)
   metaFromCache = meta is not None
   if not metaFromCache:
-    meta = info(server, dataset, None, opts)
+    meta = hc.info(server, dataset, None, opts)
 
   # Add information to metadata so we can figure out the request needed
   # to generate it. Will also be used for labeling plots by hapiplot().
   meta.update({"x_server": server})
   meta.update({"x_dataset": dataset})
-
-  if opts["cache"]:
-    if not os.path.exists(urld):
-      os.makedirs(urld)
 
   if opts['dt_chunk'] == 'infer':
     opts['dt_chunk'] = _dt_chunk_infer(meta, opts)
@@ -50,17 +36,17 @@ def data(server, dataset, parameters, start, stop, opts):
       return chunk_result
 
   if not metaFromCache:
-    meta = subset_meta(meta, parameters)
+    meta = hc.util.subset_meta(meta, parameters)
 
   tic = time.time()
-  data_cached = data_cache_read_npy(server, dataset, parameters, start, stop, opts)
+  data_cached = hc.cache.data_cache_read_npy(server, dataset, parameters, start, stop, opts)
   if data_cached is not None:
     meta['x_totalTime'] = time.time() - tic_totalTime
     meta['x_readTime'] = tic - tic_totalTime
     meta['x_downloadTime'] = 0
     return data_cached, meta
 
-  caps = capabilities(server, opts)
+  caps = hc.capabilities(server, opts)
   opts['format'] = _get_format(caps, opts)
 
   # length attribute required for all parameters when serving binary but
@@ -68,16 +54,18 @@ def data(server, dataset, parameters, start, stop, opts):
   # case where server provides binary but is missing a length attribute
   # in one or more string parameters that were requested. In this case,
   # there is not enough information to parse binary.
-  if opts['format'] == 'binary' and missing_length(meta, opts):
-    warning('Requesting CSV instead of binary because a string or isotime parameter is missing a length attribute.')
+  if opts['format'] == 'binary' and hc.util.missing_length(meta, opts):
+    msg = 'Requesting CSV instead of binary because a string or isotime '
+    msg += 'parameter is missing a length attribute.'
+    hc.warning(msg)
     opts['format'] = 'csv'
 
-  # Read the data. toc0 is time to download to file or into buffer;
-  # toc is time to parse.
+  # Read the data. toc0 is time to download to file or into buffer; toc is
+  # time to read and parse.
   if opts['format'] == 'binary':
-    data_result, toc0, toc = get_binary(meta, server, dataset, parameters, start, stop, opts)
+    data_result, toc0, toc = hc.get.get_binary(meta, server, dataset, parameters, start, stop, opts)
   else:
-    data_result, toc0, toc = get_csv(meta, server, dataset, parameters, start, stop, opts)
+    data_result, toc0, toc = hc.get.get_csv(meta, server, dataset, parameters, start, stop, opts)
 
   # Extra metadata associated with request will be saved in
   # a pkl file with same base name as npy data file.
@@ -88,11 +76,11 @@ def data(server, dataset, parameters, start, stop, opts):
   meta.update({"x_time.max": stop})
   meta.update({"x_requestDate": datetime.now().isoformat()[0:19]})
   meta.update({"x_capabilities": caps})
-  meta.update({"x_cacheDir": urld})
+  meta.update({"x_cacheDir": hc.cache.cachedir(opts["cachedir"], server)})
   meta.update({"x_downloadTime": toc0})
   meta.update({"x_readTime": toc})
 
-  data_cache_write(data_result, meta, server, dataset, parameters, start, stop, opts)
+  hc.cache.data_cache_write(data_result, meta, server, dataset, parameters, start, stop, opts)
 
   meta['x_totalTime'] = time.time() - tic_totalTime
 
@@ -172,7 +160,6 @@ def _dt_chunk_infer(meta, opts):
 
 def _get_chunks(server, dataset, parameters, start, stop, opts, tic_totalTime):
 
-  import sys
   import time
   import isodate
   import numpy as np

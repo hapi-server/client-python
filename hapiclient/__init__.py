@@ -13,6 +13,14 @@ from hapiclient.hapitime import datetime2hapitime
 # Allow "from hapiclient import HAPIError"
 from hapiclient.util import HAPIError
 
+from hapiclient.log import log
+
+from hapiclient.info import info
+
+from hapiclient.capabilities import capabilities
+
+from hapiclient import get
+
 __version__ = '0.3.3'
 
 import sys
