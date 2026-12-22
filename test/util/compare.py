@@ -8,6 +8,29 @@ from util.get_logger import get_logger
 logger = get_logger(__name__)
 
 
+def _compare_np_arrays(data, data_np):
+  """Assert that structured arrays have matching field types and values."""
+
+  msg = f"Number of fields mismatch: {len(data.dtype)} != {len(data_np.dtype)}"
+  assert len(data.dtype) == len(data_np.dtype), msg
+
+  for name in data.dtype.names:
+    msg = (
+      f"Dtype mismatch for parameter {name}: "
+      f"{data[name].dtype} != {data_np[name].dtype}"
+    )
+    assert data[name].dtype == data_np[name].dtype, msg
+
+    equal_records = data[name] == data_np[name]
+    if not np.all(equal_records):
+      index = np.flatnonzero(~equal_records)[0]
+      msg = (
+        f"Data mismatch for parameter {name} at linear index {index}: "
+        f"{data[name][index]!r} != {data_np[name][index]!r}"
+      )
+      raise AssertionError(msg)
+
+
 def comparisonOK(a, b, nolength=False, a_name="First", b_name="Second"):
 
     if a.dtype != b.dtype:

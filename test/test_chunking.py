@@ -101,6 +101,50 @@ td = {
 }
 
 
+def test_infer_chunk_without_cadence():
+    from hapiclient.data import _dt_chunk_infer
+
+    assert _dt_chunk_infer({}, {}) == 'P1D'
+    assert _dt_chunk_infer({'cadence': None}, {}) == 'P1D'
+
+
+def test_chunk_boundary_trimming(monkeypatch):
+    from importlib import import_module
+
+    import numpy as np
+
+    from hapiclient.hapi import hapiopts
+
+    module = import_module('hapiclient.data')
+    dtype = [('Timestamp', 'S20'), ('value', 'i4')]
+    before = (b'2001-01-01T00:00:00Z', 0)
+    start = (b'2001-01-01T01:00:00Z', 1)
+    middle = (b'2001-01-02T00:00:00Z', 2)
+    stop = (b'2001-01-02T01:00:00Z', 3)
+    meta = {
+        'parameters': [{'name': 'Timestamp', 'type': 'isotime'}],
+        'x_time.max': '2001-01-03Z',
+        'x_downloadTime': 0,
+        'x_readTime': 0,
+        'x_dataFile': None,
+        'x_dataFileParsed': None,
+    }
+
+    for chunks, expected in (
+        (([before, start], [middle, stop]), [start, middle]),
+        (([], [middle, stop]), [middle]),
+        (([before, start], []), [start]),
+        (([], []), []),
+    ):
+        responses = iter(np.array(chunk, dtype=dtype) for chunk in chunks)
+        monkeypatch.setattr(module, 'data', lambda *args: (next(responses), meta))
+        opts = {**hapiopts(), 'dt_chunk': 'P1D', 'parallel': False}
+        result, _ = module._get_chunks(
+            server, 'dataset', '', start[0].decode(), stop[0].decode(), opts, 0
+        )
+        np.testing.assert_array_equal(result, np.array(expected, dtype=dtype))
+
+
 def test_chunks():
 
     logger.info("test_chunks()")

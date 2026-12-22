@@ -5,6 +5,7 @@ from hapiclient.servers import servers
 from hapiclient.catalog import catalog
 from hapiclient.info import info
 from hapiclient.data import data
+from hapiclient.hapitime import hapitime2datetime
 
 # Backward compatibility: older code imports request2path from hapiclient.hapi
 from hapiclient.cache import request2path # Do not remove.
@@ -33,6 +34,7 @@ def hapiopts():
         'usecache': False,
         'keep_raw': True,
         'format': 'binary',
+        'time_format': None,
         'method': '',
         'parallel': False,
         'n_parallel': 5,
@@ -81,7 +83,12 @@ def hapi(*args, **kwargs):
 
             `serverlist` (``'https://github.com/hapi-server/servers/raw/master/all.txt'``)
 
-            `format` (``'binary'``) ``'binary'`` or ``'csv'``; ``'csv``' will force the use of ``format=csv`` in request to server.
+            `format` (``'binary'``) ``'binary'`` or ``'csv'``; ``'csv``' will force the use of ``format=csv`` in data requests.
+
+            `time_format` (``None``) Leave ``isotime`` parameter values unchanged, or set to
+                ``'datetime'`` for UTC-aware Python datetimes or ``'datetime64'``
+                for NumPy ``datetime64[us]`` values representing UTC. Fill values become
+                ``None`` or ``NaT``, respectively.
 
             `parallel` (``False``) If ``True``, make up to `n_parallel` requests to server \
                 in parallel (uses threads)
@@ -221,6 +228,9 @@ def hapi(*args, **kwargs):
 
     # Override defaults
     opts = setopts(hapiopts(), kwargs)
+    time_format = opts['time_format']
+    if time_format not in (None, 'datetime', 'datetime64'):
+        raise ValueError("time_format must be None, 'datetime', or 'datetime64'")
 
     assert (opts['cache'] in [True, False]), "cache keyword must be True of False"
     assert (opts['usecache'] in [True, False]), "usecache keyword must be True of False"
@@ -259,5 +269,8 @@ def hapi(*args, **kwargs):
 
     # hapi(SERVER, DATASET, PARAMETERS, START, STOP)
     if nin == 5:
-        return data(SERVER, DATASET, PARAMETERS, START, STOP, opts)
+        records, meta = data(SERVER, DATASET, PARAMETERS, START, STOP, opts)
+        if time_format is not None:
+            records = hapitime2datetime(records, meta=meta, time_format=time_format)
+        return records, meta
 

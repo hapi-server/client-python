@@ -21,6 +21,15 @@ from hapiclient.capabilities import capabilities
 
 from hapiclient import get
 
+from hapiclient.reformat.np2df import np2df
+
+from hapiclient.reformat.df2np import df2np
+
+from hapiclient.reformat.np2csv import np2csv
+
+from hapiclient.reformat.np2binary import np2binary
+
+
 __version__ = '0.3.4'
 
 import sys
