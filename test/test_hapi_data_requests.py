@@ -52,6 +52,36 @@ def test_reader_timing_short():
     _reader_run('short')
 
 
+def test_time_format(monkeypatch):
+  from datetime import datetime, timezone
+  from importlib import import_module
+
+  import numpy as np
+
+  module = import_module('hapiclient.hapi')
+  records = np.array([(b'2000-001T00:00:00Z', b'2000-002T00:00:00Z')],
+                     dtype=[('Time', 'S20'), ('event', 'S20')])
+  meta = {'parameters': [
+    {'name': 'Time', 'type': 'isotime'},
+    {'name': 'event', 'type': 'isotime'},
+  ]}
+  monkeypatch.setattr(module, 'data', lambda *args: (records, meta))
+  args = (server, 'dataset', '', '2000-01-01Z', '2000-01-03Z')
+  opts = {'usecache': True, 'format': 'csv'}
+
+  raw, _ = hapi(*args, **opts)
+  assert raw is records
+  objects, _ = hapi(*args, time_format='datetime', **opts)
+  assert objects['Time'][0] == datetime(2000, 1, 1, tzinfo=timezone.utc)
+  native, actual_meta = hapi(*args, time_format='datetime64', **opts)
+  assert native['event'][0] == np.datetime64('2000-01-02')
+  assert native['event'].dtype == np.dtype('datetime64[us]')
+  assert actual_meta == meta
+
+  with pytest.raises(ValueError, match='time_format'):
+    hapi(*args, time_format='invalid', **opts)
+
+
 @pytest.mark.long
 def test_reader_timing_long():
     logger.info("test_reader_timing_long()")
@@ -164,9 +194,10 @@ def test_subset_short():
 
 def test_request2path():
 
+    import platform
+
     from hapiclient.cache import request2path
 
-    import platform
     if platform.system() == 'Windows':
         p = request2path('http://server/dir1/dir2','xx','abc<>:"/|?*.','2000-01-01T00:00:00.Z','2000-01-01T00:00:00.Z','')
         assert p == 'server_dir1_dir2\\xx_abc@lt@@gt@@colon@@doublequote@@forwardslash@@pipe@@questionmark@@asterisk@._20000101T000000_20000101T000000'
@@ -218,8 +249,8 @@ def test_empty_response():
     _kwargs = kwargs.copy()
     _kwargs['cache'] = False
     _kwargs['usecache'] = False
-    data_csv, meta = hapi(server, dataset, '', start, stop, format='csv', **_kwargs)
-    data_bin, meta = hapi(server, dataset, '', start, stop, format='binary', **_kwargs)
+    data_csv, _ = hapi(server, dataset, '', start, stop, format='csv', **_kwargs)
+    data_bin, _ = hapi(server, dataset, '', start, stop, format='binary', **_kwargs)
 
     assert len(data_csv) == 0
     assert compare.equal(data_csv, data_bin)
@@ -228,8 +259,7 @@ def test_empty_response():
         _kwargs = kwargs.copy()
         _kwargs['cache'] = True
         _kwargs['usecache'] = True
-        data_csv, meta = hapi(server, dataset, '', start, stop, format='csv', **_kwargs)
-        data_bin, meta = hapi(server, dataset, '', start, stop, format='binary', **_kwargs)
+        data_bin, _ = hapi(server, dataset, '', start, stop, format='binary', **_kwargs)
 
         assert len(data_csv) == 0
         assert compare.equal(data_csv, data_bin)

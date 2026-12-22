@@ -12,15 +12,21 @@ def df2np(df, meta=None):
           (e.g., length=12 produces 'U12' instead of an inferred 'U3').
 
           For 'isotime' fields, meta['length'] sets the fixed-width byte string
-          dtype (e.g., 'S24') and must match the inferred length. A datetime
-          primary time column is serialized in UTC with millisecond precision;
-          naive datetimes are treated as UTC. The fill and units fields are ignored.
+          dtype. Timestamps that exceed this width are shortened without
+          rounding, preserving the trailing Z and complete date/time components.
+          Without metadata, datetime columns are serialized as 27-byte UTC
+          timestamps with microsecond precision. Naive datetimes are treated
+          as UTC. Missing secondary datetimes require a declared fill value.
 
   Returns:
       numpy.ndarray: HAPI NumPy structured array with named fields
   """
+  import datetime
+  import re
+
   import numpy as np
   import pandas as pd
+  from hapiclient.hapitime import datetime2hapitime
 
   if not isinstance(df, (pd.DataFrame, pd.Series)):
     raise TypeError(f"Input must be a pandas DataFrame, got {type(df)}")
@@ -30,6 +36,7 @@ def df2np(df, meta=None):
 
   meta_i = _df_infer_meta(df)
 
+  use_meta_lengths = meta is not None
   if meta is None:
     meta = meta_i
   else:
@@ -69,6 +76,9 @@ def df2np(df, meta=None):
           raise ValueError(msg)
 
         if (key == 'length' and param['type'] == 'string' and param[key] >= param_i[key]):
+          continue
+
+        if key == 'length' and param['type'] == param_i['type'] == 'isotime':
           continue
 
         if key in param and param[key] != param_i[key]:
@@ -115,14 +125,27 @@ def df2np(df, meta=None):
     msg = "The first parameter in meta['parameters'] must be of type 'isotime'"
     raise ValueError(msg)
 
-  time_name = meta['parameters'][0]['name']
+  def isotime_values(column, parameter):
+    values = column.to_numpy()
+    present = column.notna().to_numpy()
+    native = pd.api.types.is_datetime64_any_dtype(column.dtype)
+    if not native and not (
+      present.any() and isinstance(values[present.argmax()], (datetime.datetime, np.datetime64))
+    ):
+      return values
 
-  time_values = df[time_name]
-  if pd.api.types.is_datetime64_any_dtype(time_values.dtype):
-    timestamps = time_values.to_numpy(dtype='datetime64[ms]')
-    if np.isnat(timestamps).any():
-      raise ValueError("The primary time parameter cannot contain NaT")
-    time_values = np.datetime_as_string(timestamps, unit='ms', timezone='UTC')
+    formatted = np.empty(values.shape, dtype=object)
+    if not present.all():
+      fill = parameter.get('fill')
+      if fill is None:
+        raise ValueError(f"Missing datetimes in parameter {parameter['name']!r} require a fill value")
+      formatted[~present] = fill
+    if present.any():
+      if native:
+        formatted[present] = datetime2hapitime(values[present])
+      else:
+        formatted[present] = datetime2hapitime(values[present].tolist())
+    return formatted
 
   # Convert parameters from list of parameter dicts to dict with keys of
   # parameter name and values of parameter dicts.
@@ -160,21 +183,37 @@ def df2np(df, meta=None):
       dtypes.append((dtype[0], dtype[1], tuple(size)))
 
   data = np.empty(len(df), dtype=dtypes)
-  for col_name in df.columns:
-
-    if isinstance(col_name, str):
-      name = col_name
-      values = time_values if name == time_name else df[col_name].values
+  for name, parameter in parameters.items():
+    if name in df.columns:
+      columns = [name]
     else:
-      # Column name is tuple of form (name, index_tuple)
-      name = col_name[0]
+      columns = [col for col in df.columns if isinstance(col, tuple) and col[0] == name]
 
-      # Extract all columns with tuple with first element equal to name
-      components = [col for col in df.columns if isinstance(col, tuple) and col[0] == name]
-      values = df[components].values
+    if parameter['type'] == 'isotime':
+      values = [isotime_values(df[column], parameter) for column in columns]
+      values = (values[0] if len(values) == 1 else np.column_stack(values)).reshape(data[name].shape)
+    else:
+      values = df[columns].to_numpy().reshape(data[name].shape)
 
-      # Reshape to original shape
-      values = values.reshape(len(df), *data[name].shape[1:])
+    if use_meta_lengths and parameter['type'] == 'isotime':
+      length = parameter['length']
+      values = np.asarray(values)
+      if values.dtype.kind not in 'SU' or values.dtype.itemsize > length:
+        def fit_timestamp(value):
+          if not isinstance(value, (str, bytes)) or len(value) <= length:
+            return value
+
+          stamp = value.decode('ascii') if isinstance(value, bytes) else value
+          limit = length - 1
+          # A width can split a fractional second, but not a date or time component.
+          for digits in reversed(list(re.finditer(r'[0-9]+', stamp))):
+            if digits.end() <= limit:
+              return stamp[:digits.end()] + 'Z'
+            if 0 < digits.start() < limit and stamp[digits.start() - 1] == '.':
+              return stamp[:limit] + 'Z'
+          raise ValueError(f"Length {length} is too short for isotime parameter '{name}'")
+
+        values = np.asarray([fit_timestamp(value) for value in values.flat], dtype=object).reshape(values.shape)
 
     data[name] = values
 
@@ -197,7 +236,7 @@ def _df_infer_meta(df):
 
   String length is the maximum UTF-8 encoded byte length in the column. Text
   that looks like HAPI time must parse as HAPI time and then infers as isotime.
-  Datetime columns infer as isotime with length 24.
+  Datetime columns infer as isotime with length 27.
 
   Indexed parameters use canonical, complete, zero-based tuple labels. For
   example, columns ('vector', (0,)) and ('vector', (1,)) infer size [2].
@@ -227,7 +266,7 @@ def _df_infer_meta(df):
       raise ValueError(f"Boolean column '{name}' is not supported.")
 
     if pd.api.types.is_datetime64_any_dtype(dtype):
-      return {'name': name, 'type': 'isotime', 'length': 24}
+      return {'name': name, 'type': 'isotime', 'length': 27}
 
     if pd.api.types.is_integer_dtype(dtype):
       if values.dropna().empty:
@@ -252,12 +291,12 @@ def _df_infer_meta(df):
     if isinstance(first_value, (datetime.datetime, np.datetime64)):
       if not all(type(value) is type(first_value) for value in non_null):
         raise ValueError(f"Column '{name}' has mixed object value types.")
-      return {'name': name, 'type': 'isotime', 'length': 24}
+      return {'name': name, 'type': 'isotime', 'length': 27}
 
     if not isinstance(first_value, (str, bytes, np.bytes_)):
       msg = (f"Unsupported values in column '{name}': expected numeric, "
              "datetime, bytes, or string values.")
-      raise ValueError(msg)
+      raise TypeError(msg)
 
     if pd.api.types.infer_dtype(non_null, skipna=True) not in {'string', 'bytes', 'unicode'}:
       raise ValueError(f"Column '{name}' has mixed object value types.")
@@ -421,7 +460,7 @@ def _df_infer_meta(df):
     parameters.append(parameter)
 
   if isinstance(df.columns[0], tuple):
-    raise ValueError("First column of DataFrame must be the primary time parameter, which must be scalar.")
+    raise TypeError("First column of DataFrame must be the primary time parameter, which must be scalar.")
   if parameters[0]['type'] != 'isotime':
     raise ValueError("The first DataFrame column must be of type that resolves to an isotime parameter.")
 

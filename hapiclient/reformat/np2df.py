@@ -1,19 +1,5 @@
 def np2df(data, meta, time_format='datetime', nan_fill=False, parameters_include=None, parameters_exclude=None, name_map=None):
-  """
-  Convert output of hapi() to a Pandas DataFrame.
-
-  Example:
-
-  ```python
-  import hapiclient
-
-  server = 'https://hapi-server.org/servers/TestData2.0/hapi'
-  dataset = 'dataset1'
-  start = '1970-01-01Z'
-  stop = '1970-01-01T00:00:11Z'
-  data, meta = hapiclient.hapi(server, dataset, '', start, stop)
-  df = hapiclient.np2df(data, meta)
-  ```
+  """Convert output of hapi() to a pandas DataFrame.
 
   Parameters
   ----------
@@ -24,17 +10,18 @@ def np2df(data, meta, time_format='datetime', nan_fill=False, parameters_include
       Metadata returned by hapiclient.hapi().
 
   time_format : str or None
-      Format for the primary time parameter. Use 'datetime' for a Pandas
-      DatetimeIndex, 'datetime64' for numpy.datetime64 values, or None to
-      keep the original HAPI time strings.
+      Format for all isotime columns. Use
+      'datetime' (default) for UTC-aware pandas timestamps, 'datetime64'
+      for timezone-naive timestamps representing UTC, or None to keep the
+      original HAPI time values.
 
   nan_fill : bool
       For integer parameters, convert to double and replace fill values with numpy.nan.
 
       For double parameters, replace fill values with numpy.nan.
 
-      For isotime parameters, and if time_format = 'datetime64', replace fill
-      values with numpy.datetime64('NaT', 'us').
+      For isotime parameters, replace declared fill values with NaT when
+      time_format is not None.
 
   parameters_include : list or None
       List of parameter names to include. If None, include all parameters.
@@ -44,17 +31,41 @@ def np2df(data, meta, time_format='datetime', nan_fill=False, parameters_include
 
   name_map : dict or None
       Dictionary mapping original parameter names to new names.
+
+  Examples
+  --------
+  ```python
+  import hapiclient as hc
+
+  server = 'https://hapi-server.org/servers/TestData2.0/hapi'
+  dataset = 'dataset1'
+  parameters = 'scalar'
+  start = '1970-01-01Z'
+  stop = '1970-01-01T00:00:11Z'
+  data, meta = hc.hapi(server, dataset, parameters, start, stop)
+  df = hc.np2df(data, meta)
+  print(df.head(3))
+  ```
+
+  Output:
+
+  ```text
+                         Time    scalar
+  0 1970-01-01 00:00:00+00:00  0.000000
+  1 1970-01-01 00:00:01+00:00  0.005236
+  2 1970-01-01 00:00:02+00:00  0.010472
+  ```
   """
 
   import pandas
-  from hapiclient import hapitime2datetime
-
   dfs = []
 
   if not 'parameters' in meta:
     raise ValueError("meta must be a dictionary with a 'parameters' key")
   if len(meta['parameters']) == 0:
     raise ValueError("meta['parameters'] must contain at least one parameter")
+  if time_format not in (None, 'datetime', 'datetime64'):
+    raise ValueError("time_format must be None, 'datetime', or 'datetime64'")
 
   # Primary time parameter
   time_name = meta['parameters'][0]['name']
@@ -109,31 +120,42 @@ def np2df(data, meta, time_format='datetime', nan_fill=False, parameters_include
       # exclude parameters in parameters_exclude
       continue
 
-    if name == time_name:
-      # Convert primary time parameter to datetime or datetime64
-      if time_format in ['datetime', 'datetime64']:
-        # Convert HAPI time strings to datetime values
-        times = hapitime2datetime(data[name]) if len(data) else pandas.DatetimeIndex([])
-        df_time = pandas.DataFrame({name: times})
-        if time_format == 'datetime64':
-          df_time[name] = df_time[name].astype('datetime64[ns]')
-      else:
-        # Keep time values in their original format
-        df_time = pandas.DataFrame({name: data[name]})
-      dfs.append(df_time)
-      continue
-
     param_data = data[name]
-    fill = parameter.get('fill')
-    if nan_fill and fill is not None:
-      if not param_data.size and parameter['type'] == 'isotime':
-        param_data = param_data.astype(object)
-      else:
-        param_data = _nan_fill(param_data, parameter['type'], fill)
+    fill = parameter.get('fill') if nan_fill else None
+    is_time = parameter['type'] == 'isotime'
+    if is_time and time_format is not None:
+      already_converted = param_data.dtype.kind == 'M' or (
+        param_data.dtype.kind == 'O'
+        and pandas.api.types.infer_dtype(param_data.ravel(), skipna=True)
+        in ('datetime', 'datetime64', 'empty')
+      )
+      if not already_converted:
+        param_data = _nan_fill(data[[name]], 'isotime', fill, time_format=time_format)
+    elif not is_time and fill is not None:
+      param_data = _nan_fill(param_data, parameter['type'], fill)
 
     col_names = _df_col_names(name, param_data.shape[1:])
     data_flat = param_data.reshape(param_data.shape[0], len(col_names))
-    dfs.append(pandas.DataFrame(data_flat, columns=col_names))
+    if is_time and time_format is not None:
+      columns = {}
+      for column, values in zip(col_names, data_flat.T):
+        series = pandas.Series(values)
+        if time_format == 'datetime':
+          if series.isna().all():
+            series = pandas.Series(index=series.index, dtype='datetime64[us]').dt.tz_localize('UTC')
+          elif pandas.api.types.is_datetime64_dtype(series.dtype):
+            series = series.astype('datetime64[us]').dt.tz_localize('UTC')
+          elif isinstance(series.dtype, pandas.DatetimeTZDtype):
+            series = series.astype('datetime64[us, UTC]')
+        elif not pandas.api.types.is_datetime64_dtype(series.dtype):
+          utc = pandas.to_datetime(series, utc=True)
+          series = pandas.Series(utc.to_numpy(dtype='datetime64[us]'))
+        columns[column] = series
+      time_df = pandas.DataFrame(columns)
+      time_df.columns = col_names
+      dfs.append(time_df)
+    else:
+      dfs.append(pandas.DataFrame(data_flat, columns=col_names))
 
   df = pandas.concat(dfs, axis=1)
 
@@ -204,25 +226,19 @@ def _rename_columns(df, name_map):
   df.rename(columns=dict(zip(col_names, col_names_new)), inplace=True)
 
 
-
-def _nan_fill(data, param_type, fill_value):
-  """Convert matching numeric or isotime fill values to NaN or NaT."""
+def _nan_fill(data, param_type, fill_value, *, time_format='datetime'):
+  """Replace numeric fills or convert a structured isotime field with an optional fill."""
   import numpy as np
-  from hapiclient import hapitime2datetime
 
   if param_type == 'isotime':
-    param_data = hapitime2datetime(data)
-    fill_0 = "0000-00-00T00:00:00Z"
-    if fill_value == fill_0:
-      # fill_0 is a sometimes used fill value that is not a valid date. Convert to NaT.
-      fill = hapitime2datetime("0001-01-01T00:00:00Z")
-      # replace fill value in data
-      param_data = np.where(param_data == hapitime2datetime(fill_0), fill, param_data)
-    else:
-      fill = hapitime2datetime(fill_value)
-    # convert to datetime and fill with NaT
-    param_data = np.where(param_data == fill, np.datetime64('NaT', 'us'), param_data)
-  elif param_type == 'integer':
+    from hapiclient import hapitime2datetime
+
+    name = data.dtype.names[0]
+    # Mask fills before parsing, including the unparseable 0000-00-00T00:00:00Z.
+    meta = {'parameters': [{'name': name, 'type': 'isotime', 'fill': fill_value}]}
+    return hapitime2datetime(data, meta=meta, time_format=time_format)[name]
+
+  if param_type == 'integer':
     param_data = np.where(data == int(fill_value), np.nan, data)
   elif param_type == 'double':
     param_data = np.where(data == float(fill_value), np.nan, data)

@@ -1,6 +1,6 @@
 from util.test_servers_list import get_test_servers
 
-
+USECACHE = True
 def _samples(versions=None, parameters=''):
   """Fetch samples for every dataset in the selected HAPI TestData versions."""
 
@@ -13,7 +13,7 @@ def _samples(versions=None, parameters=''):
   samples = {}
   for version in versions:
     server = servers[version]
-    datasets = [entry['id'] for entry in hapi(server)['catalog']]
+    datasets = [entry['id'] for entry in hapi(server, usecache=USECACHE)['catalog']]
 
     for dataset in datasets:
       samples[(version, dataset)] = _sample(version=version, dataset=dataset, parameters=parameters)
@@ -27,7 +27,7 @@ def _sample(version='2.0', dataset=None, parameters=''):
 
   server = get_test_servers()[version]
   if dataset is None:
-    dataset = hapi(server)['catalog'][0]['id']
+    dataset = hapi(server, usecache=USECACHE)['catalog'][0]['id']
 
   start = '1970-01-01Z'
   stop = '1970-01-01T00:00:11Z'
@@ -36,4 +36,4 @@ def _sample(version='2.0', dataset=None, parameters=''):
     start = info['startDate']
     stop = info['stopDate']
 
-  return hapi(server, dataset, parameters, start, stop)
+  return hapi(server, dataset, parameters, start, stop, usecache=USECACHE)

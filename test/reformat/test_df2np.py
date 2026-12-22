@@ -2,19 +2,77 @@ from hapiclient.reformat.df2np import _df_infer_meta, df2np
 
 
 def test_df2np_primary_time():
-  """Preserve valid HAPI strings and serialize datetime columns without truncating Z."""
+  """Preserve HAPI strings and serialize datetime columns with microseconds."""
+  from datetime import datetime
+
   import pandas as pd
 
-  expected = b'2020-01-01T10:00:00.123Z'
-  for times in (
-    pd.Series([expected.decode()], dtype='string'),
-    pd.to_datetime(['2020-01-01T10:00:00.123456']),
-    pd.to_datetime(['2020-01-01T12:00:00.123456+02:00']),
+  for times, expected in (
+    (pd.Series(['2020-01-01T10:00:00.123Z'], dtype='string'), b'2020-01-01T10:00:00.123Z'),
+    (pd.to_datetime(['2020-01-01T10:00:00.123456']), b'2020-01-01T10:00:00.123456Z'),
+    (pd.to_datetime(['2020-01-01T12:00:00.123456+02:00']), b'2020-01-01T10:00:00.123456Z'),
+    (pd.Series([datetime(2020, 1, 1, 10, 0, 0, 123456)], dtype=object),
+     b'2020-01-01T10:00:00.123456Z'),
   ):
     df = pd.DataFrame({'Time': times})
     original = df.copy()
     assert df2np(df)['Time'][0] == expected
     pd.testing.assert_frame_equal(df, original)
+
+
+def test_df2np_round_trips_secondary_datetimes():
+  import numpy as np
+  from hapiclient import np2df
+
+  stamps = (b'2020-01-01T10:00:00.123456Z', b'2020-01-01T10:00:01.654321Z')
+  data = np.array([(stamps[0], stamps[1], stamps)],
+                  dtype=[('Time', 'S27'), ('event', 'S27'), ('events', 'S27', (2,))])
+  meta = {'parameters': [
+    {'name': 'Time', 'type': 'isotime', 'length': 27},
+    {'name': 'event', 'type': 'isotime', 'length': 27},
+    {'name': 'events', 'type': 'isotime', 'length': 27, 'size': [2]},
+  ]}
+  for time_format in ('datetime', 'datetime64'):
+    result = df2np(np2df(data, meta, time_format=time_format))
+    assert result.dtype == data.dtype
+    np.testing.assert_array_equal(result, data)
+
+
+def test_df2np_secondary_datetime_fill():
+  import pandas as pd
+  import pytest
+
+  df = pd.DataFrame({'Time': ['2020-01-01T10:00:00Z'],
+                     'event': pd.Series([pd.NaT], dtype='datetime64[ns]')})
+  with pytest.raises(ValueError, match="parameter 'event' require a fill value"):
+    df2np(df)
+
+  fill = '0000-00-00T00:00:00Z'
+  meta = {'parameters': [
+    {'name': 'Time', 'type': 'isotime', 'length': 20},
+    {'name': 'event', 'type': 'isotime', 'length': 20, 'fill': fill},
+  ]}
+  assert df2np(df, meta)['event'].tolist() == [fill.encode()]
+
+
+def test_df2np_isotime_metadata_lengths():
+  import pandas as pd
+
+  df = pd.DataFrame({
+    'Time': pd.to_datetime(['2020-01-01T10:00:00.123456Z']),
+    ('events', (0,)): [b'2020-01-01T10:00:01.123456Z'],
+    ('events', (1,)): [b'2020-01-01T10:00:02.654321Z'],
+  })
+  meta = {'parameters': [
+    {'name': 'Time', 'type': 'isotime', 'length': 24},
+    {'name': 'events', 'type': 'isotime', 'length': 21, 'size': [2]},
+  ]}
+
+  result = df2np(df, meta)
+  assert result['Time'].dtype.itemsize == 24
+  assert result['Time'][0] == b'2020-01-01T10:00:00.123Z'
+  assert result['events'].dtype.itemsize == 21
+  assert result['events'][0].tolist() == [b'2020-01-01T10:00:01Z', b'2020-01-01T10:00:02Z']
 
 
 def test_df2np():

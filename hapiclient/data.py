@@ -134,7 +134,7 @@ def _dt_chunk_infer(meta, opts):
 
   # If cadence not given, use 1-day chunks.
   if cadence is None:
-    cadence = 'PT1M'
+    return 'P1D'
   else:
     cadence = isodate.parse_duration(cadence)
     if isinstance(cadence, isodate.Duration):
@@ -258,11 +258,16 @@ def _get_chunks(server, dataset, parameters, start, stop, opts, tic_totalTime):
 
   tic_trimTime = time.time()
 
-  start = hapitime_reformat(resD[0]['Time'][0].decode('UTF-8'), start)
-  resD[0] = resD[0][resD[0]['Time'] >= bytes(start, 'UTF-8')]
+  time_name = resM[0]['parameters'][0]['name']
+  if resD[0].size:
+    times = resD[0][time_name]
+    bound = hapitime_reformat(times[0].decode('UTF-8'), start)
+    resD[0] = resD[0][times >= bound.encode('UTF-8')]
 
-  stop = hapitime_reformat(resD[-1]['Time'][0].decode('UTF-8'), stop)
-  resD[-1] = resD[-1][resD[-1]['Time'] < bytes(stop, 'UTF-8')]
+  if resD[-1].size:
+    times = resD[-1][time_name]
+    bound = hapitime_reformat(times[0].decode('UTF-8'), stop)
+    resD[-1] = resD[-1][times < bound.encode('UTF-8')]
 
   trimTime = time.time() - tic_trimTime
 

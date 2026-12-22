@@ -222,10 +222,8 @@ def test_df_infer_meta():
     pd.DataFrame({'mixed_text_bytes': ['text', b'bytes']}),
     "Column 'mixed_text_bytes' has mixed object value types.",
   )
-  assert_value_error(
-    pd.DataFrame({'unsupported': [object()]}),
-    "Unsupported values in column 'unsupported'",
-  )
+  with pytest.raises(TypeError, match="Unsupported values in column 'unsupported'"):
+    _df_infer_meta(pd.DataFrame({'unsupported': [object()]}))
   assert_value_error(
     pd.DataFrame({'Time': ['2023-01-01T00:00:00Z'], 'flag': [True]}),
     "Boolean column 'flag' is not supported.",
@@ -237,13 +235,11 @@ def test_df_infer_meta():
     }),
     "Boolean column 'nullable_flag' is not supported.",
   )
-  assert_value_error(
-    pd.DataFrame({
+  with pytest.raises(TypeError, match="Unsupported values in column 'complex'"):
+    _df_infer_meta(pd.DataFrame({
       'Time': ['2023-01-01T00:00:00Z'],
       'complex': np.array([1 + 2j], dtype=np.complex128),
-    }),
-    "Unsupported values in column 'complex'",
-  )
+    }))
   assert_value_error(
     pd.DataFrame({
       'Time': [
@@ -284,16 +280,14 @@ def test_df_infer_meta():
     pd.DataFrame({'label': ['not a time', 'still not a time']}),
     "The first DataFrame column must be of type that resolves to an isotime parameter.",
   )
-  assert_value_error(
-    pd.DataFrame(
+  with pytest.raises(TypeError, match="primary time parameter, which must be scalar"):
+    _df_infer_meta(pd.DataFrame(
       [
         ['2023-01-01T00:00:00Z', '2023-01-01T00:00:01Z'],
         ['2023-01-01T00:00:02Z', '2023-01-01T00:00:03Z'],
       ],
       columns=pd.Index([('Time', (0,)), ('Time', (1,))], dtype=object),
-    ),
-    "First column of DataFrame must be the primary time parameter, which must be scalar.",
-  )
+    ))
 
   # Indexed component type and representation consistency
   assert_value_error(
@@ -478,7 +472,7 @@ def test_df_infer_meta():
   })
   assert _df_infer_meta(df) == {
     'parameters': [
-      {'name': 'Time', 'type': 'isotime', 'length': 24},
+      {'name': 'Time', 'type': 'isotime', 'length': 27},
     ]
   }
 
@@ -490,7 +484,7 @@ def test_df_infer_meta():
   })
   assert _df_infer_meta(df) == {
     'parameters': [
-      {'name': 'Time', 'type': 'isotime', 'length': 24},
+      {'name': 'Time', 'type': 'isotime', 'length': 27},
     ]
   }
 
@@ -511,7 +505,7 @@ def test_df_infer_meta():
   })
   assert _df_infer_meta(df) == {
     'parameters': [
-      {'name': 'Time', 'type': 'isotime', 'length': 24},
+      {'name': 'Time', 'type': 'isotime', 'length': 27},
       {'name': 'count', 'type': 'integer'},
       {'name': 'value', 'type': 'double'},
       {'name': 'label', 'type': 'string', 'length': 6},
@@ -528,7 +522,7 @@ def test_df_infer_meta():
   assert _df_infer_meta(df) == {
     'parameters': [
       {'name': 'Time', 'type': 'isotime', 'length': 20},
-      {'name': 'secondary_datetime', 'type': 'isotime', 'length': 24},
+      {'name': 'secondary_datetime', 'type': 'isotime', 'length': 27},
     ]
   }
 
@@ -572,7 +566,7 @@ def test_df_infer_meta():
   assert _df_infer_meta(df) == {
     'parameters': [
       {'name': 'Time', 'type': 'isotime', 'length': 20},
-      {'name': 'all_nat_datetime', 'type': 'isotime', 'length': 24},
+      {'name': 'all_nat_datetime', 'type': 'isotime', 'length': 27},
     ]
   }
 
@@ -839,7 +833,7 @@ def test_df_infer_meta():
   })
   assert _df_infer_meta(df) == {
     'parameters': [
-      {'name': 'Time', 'type': 'isotime', 'length': 24},
+      {'name': 'Time', 'type': 'isotime', 'length': 27},
       {'name': 'count', 'type': 'integer'},
       {'name': 'value', 'type': 'double'},
       {'name': 'label', 'type': 'string', 'length': 4},
@@ -874,8 +868,7 @@ def test_df_infer_meta_testdata():
       if 'length' in parameter:
         assert 'length' in parameter_i
         if parameter['type'] == 'isotime':
-          # df time like columns are always converted to isotime with length 24
-          # (millisecond precision).
+          # Compare source timestamps up to millisecond precision.
           if parameter['length'] <= 24:
             assert parameter_i['length'] >= parameter['length']
             # Check that when converted to datetime, values are the same.
@@ -892,6 +885,47 @@ def test_df_infer_meta_testdata():
       if 'size' in parameter and parameter['size'] != [1]:
         assert 'size' in parameter_i
         assert parameter_i['size'] == parameter['size']
+
+
+def test_np2df_isotime_columns():
+  import numpy as np
+  import pandas as pd
+  from hapiclient import hapitime2datetime
+
+  stamp = b'2001-002T03:04:05.123456Z'
+  fill = b'0000-00-00T00:00:00Z'
+  data = np.array([(stamp, [stamp, fill], 3)],
+                  dtype=[('Time', 'S27'), ('events', 'S27', (2,)), ('count', 'i4')])
+  meta = {'parameters': [
+    {'name': 'Time', 'type': 'isotime'},
+    {'name': 'events', 'type': 'isotime', 'size': [2], 'fill': fill.decode()},
+    {'name': 'count', 'type': 'integer'},
+  ]}
+  for time_format, input_format in (('datetime', 'datetime64'), ('datetime64', 'datetime')):
+    df = np2df(data, meta, time_format=time_format, nan_fill=True)
+    expected = pd.Timestamp('2001-01-02T03:04:05.123456',
+                            tz='UTC' if time_format == 'datetime' else None)
+    assert df['Time'].iloc[0] == df[('events', (0,))].iloc[0] == expected
+    missing = df[('events', (1,))]
+    assert missing.isna().all()
+    assert missing.dtype == df['Time'].dtype
+    assert df['count'].iloc[0] == 3
+    converted = hapitime2datetime(data, meta=meta, time_format=input_format)
+    restored = np2df(converted, meta, time_format=time_format)
+    assert restored['Time'].iloc[0] == restored[('events', (0,))].iloc[0] == expected
+    assert restored[('events', (1,))].isna().all()
+    if time_format == 'datetime':
+      utc_dtype = pd.DatetimeTZDtype(unit='us', tz='UTC')
+      assert all(restored[column].dtype == df[column].dtype == utc_dtype
+                 for column in ('Time', ('events', (0,)), ('events', (1,))))
+    assert list(restored.columns) == list(df.columns)
+    assert restored['count'].iloc[0] == 3
+
+  df_raw = np2df(data, meta, time_format=None)
+  assert df_raw['Time'].iloc[0] == stamp
+  assert df_raw[('events', (1,))].iloc[0] == fill
+  df_subset = np2df(data, meta, parameters_exclude=['events'])
+  assert list(df_subset.columns) == ['Time', 'count']
 
 
 def test_np2df_empty():
