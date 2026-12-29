@@ -7,7 +7,7 @@ import pandas
 import numpy as np
 
 from hapiclient.log import log
-from hapiclient.util import error, urlopen, urlretrieve, query_name, missing_length
+from hapiclient.util import error, open_data, urlretrieve, query_name, missing_length
 from hapiclient.cache import data_cache_paths
 
 
@@ -108,7 +108,7 @@ def get_binary(meta, SERVER, DATASET, PARAMETERS, START, STOP, opts):
     from io import BytesIO
     log('Reading %s into BytesIO buffer' % urlbin)
     tic0 = time.time()
-    buff = BytesIO(urlopen(urlbin).read())
+    buff = BytesIO(open_data(urlbin).read())
     toc0 = time.time() - tic0
     log('Parsing BytesIO buffer.')
     tic = time.time()
@@ -181,7 +181,7 @@ def get_csv(meta, SERVER, DATASET, PARAMETERS, START, STOP, opts):
     from io import StringIO
     log('Reading %s to StringIO buffer' % urlcsv)
     tic0 = time.time()
-    fnamecsv = StringIO(urlopen(urlcsv).read().decode())
+    fnamecsv = StringIO(open_data(urlcsv).read().decode())
     fnamecsv.seek(0, os.SEEK_END)
     if fnamecsv.tell() == 0:
       file_empty = True

@@ -256,12 +256,27 @@ def error(msg, debug=False):
     raise HAPIError(msg)
 
 
+def _check_hapi_status(result, url):
+    """Raise for HAPI 14xx and 15xx errors even when the HTTP status is 200."""
+    status = result.get('status') if isinstance(result, dict) else None
+    if not isinstance(status, dict):
+        return
+
+    code = str(status.get('code'))
+    if len(code) == 4 and code.startswith(('14', '15')) and code.isdecimal():
+        msg = f'Problem with {url}. Server returned HAPI error {code}'
+        if status.get('message'):
+            msg += ': ' + str(status['message'])
+        error(msg)
+    return code
+
+
 def urlopen(url, parse_json=False):
     """Wrapper to request.get() in urllib3
     res = urlopen(url) returns the response object from urllib3.
 
     res = urlopen(url, parse_json=True) return response from url as a Python dict
-    by parsing JSON. If JSON cannot be parsed, an error is raised.
+    by parsing JSON. Invalid JSON and HAPI error statuses raise HAPIError.
     """
 
     import urllib3
@@ -329,11 +344,36 @@ def urlopen(url, parse_json=False):
         log('Reading, decoding, parsing, and returning JSON from %s' % url)
         from json import loads
         try:
-            return loads(res.read().decode('utf-8'))
+            result = loads(res.read().decode('utf-8'))
         except Exception as e:
             error(f'Could not read, decode, or parse JSON from {url}: {e}')
+        _check_hapi_status(result, url)
+        return result
 
     return res
+
+
+def open_data(url):
+    """Check for a JSON error before parsing or caching CSV or binary data."""
+    res = urlopen(url)
+    media_type = res.headers.get('Content-Type', '').split(';')[0].strip().lower()
+    if media_type != 'application/json' and not media_type.endswith('+json'):
+        return res
+
+    # Keep ordinary downloads streaming. Replay a mislabelled data response
+    # unchanged if it does not contain a HAPI error.
+    from io import BytesIO
+    from json import loads
+
+    body = res.read()
+    try:
+        result = loads(body)
+    except ValueError:
+        pass
+    else:
+        if _check_hapi_status(result, url) == '1201':  # OK, no data for the time range
+            return BytesIO()
+    return BytesIO(body)
 
 
 def urlretrieve(url, fname):
@@ -342,7 +382,7 @@ def urlretrieve(url, fname):
     res = urlretrieve(url, fname)
     """
 
-    res = urlopen(url)
+    res = open_data(url)
     log('Stream writing')
     log('  %s' % url)
     log('to')
