@@ -22,6 +22,20 @@ start = '1970-01-01'
 stop  = '1970-01-01T00:00:03'
 
 
+@pytest.mark.parametrize('system, separator', [('Windows', '@colon@'), ('Linux', ':')])
+def test_server_port_in_cache_paths(monkeypatch, tmp_path, system, separator):
+    from pathlib import Path
+    from hapiclient.cache import cachedir, request2path, server2dirname
+
+    monkeypatch.setattr('platform.system', lambda: system)
+    url = 'http://localhost:8080/hapi'
+    expected = tmp_path / f'localhost{separator}8080_hapi'
+    assert Path(cachedir(str(tmp_path), url)) == expected
+    assert Path(request2path(url, 'ds', cache_dir=str(tmp_path))) == expected / 'ds'
+    assert server2dirname(url) != server2dirname('http://localhost:8081/hapi')
+    assert server2dirname('https://example.org/hapi') == 'example.org_hapi'
+
+
 def test_cache_short():
 
     # Compare read with empty cache with read with hot cache and usecache=True
