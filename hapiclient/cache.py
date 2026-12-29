@@ -1,10 +1,14 @@
 def server2dirname(server):
   """Convert a server URL to a directory name."""
 
+  import platform
   import re
 
   urld = re.sub(r"https*://", "", server)
   urld = re.sub(r'/', '_', urld)
+  if platform.system() == 'Windows':
+    # Escape port and IPv6 separators just as request2path does for datasets.
+    urld = urld.replace(':', '@colon@')
 
   return urld
 
